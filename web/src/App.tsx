@@ -1,18 +1,22 @@
 import { useCallback, useEffect, useState } from 'react';
-import { api } from './api';
+import { api, ConsoleAuthRequiredError, consoleAuthExpiredEvent } from './api';
 import { DebugView } from './components/DebugView';
-import { DownloadIcon, PulseIcon, ServerIcon, SlidersIcon, TrashIcon } from './components/Icons';
+import { DownloadIcon, LogoutIcon, PulseIcon, ServerIcon, SlidersIcon, TrashIcon } from './components/Icons';
+import { LoginPage, SessionLoading } from './components/LoginPage';
 import { PresetPanel } from './components/PresetPanel';
 import { PresetSidebar } from './components/PresetSidebar';
 import { PromptEditor } from './components/PromptEditor';
 import { RegexEditor } from './components/RegexEditor';
 import { UpstreamSettings } from './components/UpstreamSettings';
-import type { DebugRecord, GatewayConfig, PresetDetail, PresetDocument, PresetSettings, PresetSummary, Upstream, UpstreamInput } from './types';
+import type { ConsoleSession, DebugRecord, GatewayConfig, PresetDetail, PresetDocument, PresetSettings, PresetSummary, Upstream, UpstreamInput } from './types';
 
 type Page = 'presets' | 'upstreams' | 'debug';
 type PresetTab = 'panel' | 'prompts' | 'regex' | 'json';
+type AuthState = 'checking' | 'authenticated' | 'unauthenticated';
 
 export default function App() {
+	const [authState, setAuthState] = useState<AuthState>('checking');
+	const [session, setSession] = useState<ConsoleSession>();
   const [page, setPage] = useState<Page>('presets');
   const [tab, setTab] = useState<PresetTab>('panel');
   const [presets, setPresets] = useState<PresetSummary[]>([]);
@@ -25,6 +29,7 @@ export default function App() {
   const [notice, setNotice] = useState<{ type: 'ok' | 'error'; text: string }>();
 
   const report = useCallback((error: unknown, success?: string) => {
+		if (error instanceof ConsoleAuthRequiredError) return;
     setNotice(error ? { type: 'error', text: error instanceof Error ? error.message : String(error) } : { type: 'ok', text: success ?? '操作完成' });
     window.setTimeout(() => setNotice(undefined), 3800);
   }, []);
@@ -37,16 +42,68 @@ export default function App() {
     else setPreset(undefined);
   }, [preset?.id]);
 
-  useEffect(() => { refreshPresets().catch(report); }, []);
+	const clearConsoleState = useCallback(() => {
+		setSession(undefined);
+		setAuthState('unauthenticated');
+		setPresets([]);
+		setPreset(undefined);
+		setUpstreams([]);
+		setDebugItems([]);
+		setDebugItem(undefined);
+		setNotice(undefined);
+	}, []);
+
+	useEffect(() => {
+		let active = true;
+		api.getConsoleSession()
+			.then((current) => {
+				if (!active) return;
+				setSession(current);
+				setAuthState('authenticated');
+			})
+			.catch(() => {
+				if (active) setAuthState('unauthenticated');
+			});
+		return () => { active = false; };
+	}, []);
+
+	useEffect(() => {
+		const expire = () => clearConsoleState();
+		window.addEventListener(consoleAuthExpiredEvent, expire);
+		return () => window.removeEventListener(consoleAuthExpiredEvent, expire);
+	}, [clearConsoleState]);
+
+	useEffect(() => {
+		if (authState === 'authenticated') refreshPresets().catch(report);
+	}, [authState]);
+
   useEffect(() => {
+		if (authState !== 'authenticated') return;
 		if (page === 'upstreams') Promise.all([api.listUpstreams(), api.getGatewayConfig()]).then(([items, configuration]) => { setUpstreams(items); setGateway(configuration); }).catch(report);
     if (page === 'debug') api.listDebug().then(setDebugItems).catch(report);
-  }, [page, report]);
+  }, [authState, page, report]);
 
   async function run(action: () => Promise<void>, success: string) {
     setBusy(true);
     try { await action(); report(null, success); } catch (error) { report(error); } finally { setBusy(false); }
   }
+
+	async function login(username: string, password: string) {
+		const current = await api.loginConsole(username, password);
+		setSession(current);
+		setAuthState('authenticated');
+	}
+
+	async function logout() {
+		try {
+			await api.logoutConsole();
+		} finally {
+			clearConsoleState();
+		}
+	}
+
+	if (authState === 'checking') return <SessionLoading />;
+	if (authState === 'unauthenticated') return <LoginPage onLogin={login} />;
 
   return (
     <div className="app-shell">
@@ -55,7 +112,9 @@ export default function App() {
         <button className={page === 'presets' ? 'is-active' : ''} onClick={() => setPage('presets')} title="预设"><SlidersIcon /></button>
         <button className={page === 'upstreams' ? 'is-active' : ''} onClick={() => setPage('upstreams')} title="上游"><ServerIcon /></button>
         <button className={page === 'debug' ? 'is-active' : ''} onClick={() => setPage('debug')} title="Debug"><PulseIcon /></button>
-        <div className="rail-spacer" /><span className="version-mark">v0.1</span>
+				<div className="rail-spacer" />
+				<button className="logout-button" onClick={logout} title={`退出账号 ${session?.username ?? 'wscz'}`}><LogoutIcon /></button>
+				<span className="version-mark">v0.1</span>
       </nav>
 
       {page === 'presets' && <PresetSidebar presets={presets} selectedID={preset?.id} busy={busy} onSelect={(id) => api.getPreset(id).then(setPreset).catch(report)} onImport={(file) => run(async () => { const imported = await api.importPreset(file); await refreshPresets(imported.id); setTab('panel'); }, '预设已导入并完成适配')} />}
@@ -66,7 +125,7 @@ export default function App() {
             <div><p className="breadcrumb">预设库 / <span>{preset.name}</span></p><div className="title-line"><h1>{preset.name}</h1><span className={`kind-badge kind-${preset.kind}`}>{preset.kind.toUpperCase()}</span>{preset.active && <span className="current-badge">当前启用</span>}</div><p>revision {preset.revision} · 更新于 {new Date(preset.updated_at).toLocaleString()}</p></div>
             <div className="header-actions">
               {!preset.active && <button className="secondary-button" disabled={busy} onClick={() => run(async () => { await api.activatePreset(preset.id); await refreshPresets(preset.id); }, '已切换当前预设')}>设为当前预设</button>}
-              <a className="icon-button" href={`/api/admin/presets/${preset.id}/export`} title="导出当前版本"><DownloadIcon /></a>
+              <button className="icon-button" disabled={busy} onClick={() => run(() => api.exportPreset(preset.id, preset.name), '预设已导出')} title="导出当前版本"><DownloadIcon /></button>
               {!preset.active && <button className="icon-danger" title="删除预设" onClick={() => run(async () => { await api.deletePreset(preset.id); setPreset(undefined); await refreshPresets(); }, '预设已删除')}><TrashIcon /></button>}
             </div>
           </header>

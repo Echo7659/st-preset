@@ -16,44 +16,53 @@ import (
 
 // Server 组合管理接口、OpenAI 接口和嵌入式 React 前端。
 type Server struct {
-	store      *store.Store
-	importer   preset.Importer
-	upstream   upstream.Client
-	logger     *slog.Logger
-	staticRoot fs.FS
+	store           *store.Store
+	importer        preset.Importer
+	upstream        upstream.Client
+	logger          *slog.Logger
+	staticRoot      fs.FS
+	consoleSessions consoleSessionManager
 }
 
 // New 创建完整 HTTP handler。
 func New(database *store.Store, staticRoot fs.FS, logger *slog.Logger) http.Handler {
 	server := &Server{
-		store:      database,
-		staticRoot: staticRoot,
-		logger:     logger,
+		store:           database,
+		staticRoot:      staticRoot,
+		logger:          logger,
+		consoleSessions: newConsoleSessionManager(),
 	}
 	mux := http.NewServeMux()
 
 	mux.HandleFunc("GET /api/health", server.health)
-	mux.HandleFunc("GET /api/admin/presets", server.listPresets)
-	mux.HandleFunc("POST /api/admin/presets/import", server.importPreset)
-	mux.HandleFunc("GET /api/admin/presets/{id}", server.getPreset)
-	mux.HandleFunc("DELETE /api/admin/presets/{id}", server.deletePreset)
-	mux.HandleFunc("POST /api/admin/presets/{id}/activate", server.activatePreset)
-	mux.HandleFunc("PUT /api/admin/presets/{id}/settings", server.updatePresetSettings)
-	mux.HandleFunc("PUT /api/admin/presets/{id}/document", server.updatePresetDocument)
-	mux.HandleFunc("PUT /api/admin/presets/{id}/regex-scripts", server.updatePresetRegexScripts)
-	mux.HandleFunc("POST /api/admin/presets/{id}/regex-preview", server.previewPresetRegex)
-	mux.HandleFunc("GET /api/admin/presets/{id}/export", server.exportPreset)
+	mux.HandleFunc("POST /api/auth/login", server.loginConsole)
+	mux.HandleFunc("GET /api/auth/session", server.getConsoleSession)
+	mux.HandleFunc("POST /api/auth/logout", server.logoutConsole)
 
-	mux.HandleFunc("GET /api/admin/upstreams", server.listUpstreams)
-	mux.HandleFunc("POST /api/admin/upstreams", server.createUpstream)
-	mux.HandleFunc("POST /api/admin/upstreams/models", server.discoverUpstreamModels)
-	mux.HandleFunc("PUT /api/admin/upstreams/{id}", server.updateUpstream)
-	mux.HandleFunc("DELETE /api/admin/upstreams/{id}", server.deleteUpstream)
-	mux.HandleFunc("GET /api/admin/gateway", server.getGatewayConfig)
-	mux.HandleFunc("PUT /api/admin/gateway", server.updateGatewayConfig)
+	admin := func(pattern string, handler http.HandlerFunc) {
+		mux.Handle(pattern, server.requireConsoleSession(handler))
+	}
+	admin("GET /api/admin/presets", server.listPresets)
+	admin("POST /api/admin/presets/import", server.importPreset)
+	admin("GET /api/admin/presets/{id}", server.getPreset)
+	admin("DELETE /api/admin/presets/{id}", server.deletePreset)
+	admin("POST /api/admin/presets/{id}/activate", server.activatePreset)
+	admin("PUT /api/admin/presets/{id}/settings", server.updatePresetSettings)
+	admin("PUT /api/admin/presets/{id}/document", server.updatePresetDocument)
+	admin("PUT /api/admin/presets/{id}/regex-scripts", server.updatePresetRegexScripts)
+	admin("POST /api/admin/presets/{id}/regex-preview", server.previewPresetRegex)
+	admin("GET /api/admin/presets/{id}/export", server.exportPreset)
 
-	mux.HandleFunc("GET /api/admin/debug", server.listDebug)
-	mux.HandleFunc("GET /api/admin/debug/{id}", server.getDebug)
+	admin("GET /api/admin/upstreams", server.listUpstreams)
+	admin("POST /api/admin/upstreams", server.createUpstream)
+	admin("POST /api/admin/upstreams/models", server.discoverUpstreamModels)
+	admin("PUT /api/admin/upstreams/{id}", server.updateUpstream)
+	admin("DELETE /api/admin/upstreams/{id}", server.deleteUpstream)
+	admin("GET /api/admin/gateway", server.getGatewayConfig)
+	admin("PUT /api/admin/gateway", server.updateGatewayConfig)
+
+	admin("GET /api/admin/debug", server.listDebug)
+	admin("GET /api/admin/debug/{id}", server.getDebug)
 
 	mux.Handle("GET /v1/models", server.requireAPIKey(http.HandlerFunc(server.listModels)))
 	mux.Handle("GET /models", server.requireAPIKey(http.HandlerFunc(server.listModels)))

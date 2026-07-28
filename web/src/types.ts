@@ -1,5 +1,11 @@
 export type PresetKind = 'tg' | 'v4';
 
+export interface ConsoleSession {
+  authenticated: boolean;
+  username: string;
+  expires_at: string;
+}
+
 export interface PresetSummary {
   id: string;
   name: string;

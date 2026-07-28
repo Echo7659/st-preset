@@ -42,6 +42,13 @@ docker compose up -d --build
 
 Compose 会在服务器上构建 React 管理界面和 Go 服务。管理页面地址为 `http://服务器地址:8008/`，OpenAI-compatible Base URL 为 `http://服务器地址:8008/v1`。服务器防火墙或云平台安全组需要允许 TCP 8008 端口。
 
+Web 控制台使用固定账号登录：
+
+- 账号：`wscz`
+- 密码：`wscz123.`，末尾英文句点属于密码
+
+登录状态保持 7 天。服务重启后需要重新登录。控制台登录只保护管理页面和 `/api/admin/*`，不会改变 OpenAI-compatible 接口的 API Key 验证方式。
+
 SQLite 数据库和全部运行配置保存在项目根目录的 `data` 目录。重新构建或删除容器不会删除该目录。
 
 查看状态和日志：

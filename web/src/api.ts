@@ -1,4 +1,5 @@
 import type {
+	ConsoleSession,
   DebugRecord,
 	GatewayConfig,
   PresetDetail,
@@ -16,7 +17,11 @@ interface ErrorEnvelope {
   error?: { message?: string };
 }
 
-async function request<T>(path: string, init?: RequestInit): Promise<T> {
+export const consoleAuthExpiredEvent = 'st-preset:console-auth-expired';
+
+export class ConsoleAuthRequiredError extends Error {}
+
+async function request<T>(path: string, init?: RequestInit, notifyAuthExpired = true): Promise<T> {
   const response = await fetch(path, init);
   if (!response.ok) {
     let message = `请求失败（HTTP ${response.status}）`;
@@ -26,6 +31,10 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
     } catch {
       // 非 JSON 错误正文不覆盖状态信息。
     }
+		if (response.status === 401 && notifyAuthExpired && path.startsWith('/api/admin/')) {
+			window.dispatchEvent(new Event(consoleAuthExpiredEvent));
+			throw new ConsoleAuthRequiredError(message);
+		}
     throw new Error(message);
   }
   if (response.status === 204) {
@@ -35,6 +44,19 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
 }
 
 export const api = {
+  getConsoleSession(): Promise<ConsoleSession> {
+    return request('/api/auth/session', undefined, false);
+  },
+  loginConsole(username: string, password: string): Promise<ConsoleSession> {
+    return request('/api/auth/login', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ username, password }),
+    }, false);
+  },
+  logoutConsole(): Promise<void> {
+    return request('/api/auth/logout', { method: 'POST' }, false);
+  },
   async listPresets(): Promise<PresetSummary[]> {
     const result = await request<{ data: PresetSummary[] }>('/api/admin/presets');
     return result.data;
@@ -53,6 +75,18 @@ export const api = {
   deletePreset(id: string): Promise<void> {
     return request(`/api/admin/presets/${encodeURIComponent(id)}`, { method: 'DELETE' });
   },
+	async exportPreset(id: string, name: string): Promise<void> {
+		const document = await request<unknown>(`/api/admin/presets/${encodeURIComponent(id)}/export`);
+		const blob = new Blob([JSON.stringify(document, null, 2)], { type: 'application/json' });
+		const url = URL.createObjectURL(blob);
+		const link = window.document.createElement('a');
+		link.href = url;
+		link.download = `${name}.json`;
+		window.document.body.appendChild(link);
+		link.click();
+		link.remove();
+		window.setTimeout(() => URL.revokeObjectURL(url), 0);
+	},
   updateSettings(id: string, settings: PresetSettings): Promise<PresetDetail> {
     return request(`/api/admin/presets/${encodeURIComponent(id)}/settings`, {
       method: 'PUT',

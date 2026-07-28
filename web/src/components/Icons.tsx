@@ -23,3 +23,4 @@ export const DownloadIcon = (props: Props) => <Icon {...props}><path d="M12 4v12
 export const RefreshIcon = (props: Props) => <Icon {...props}><path d="M20 7v5h-5M4 17v-5h5M6.2 8a7 7 0 0 1 11.5-2L20 8M4 16l2.3 2a7 7 0 0 0 11.5-2"/></Icon>;
 export const KeyIcon = (props: Props) => <Icon {...props}><circle cx="8" cy="15" r="4"/><path d="m11 12 8-8M15 8l3 3M17 6l2 2"/></Icon>;
 export const CopyIcon = (props: Props) => <Icon {...props}><rect x="8" y="8" width="11" height="11" rx="2"/><path d="M16 8V5a2 2 0 0 0-2-2H5a2 2 0 0 0-2 2v9a2 2 0 0 0 2 2h3"/></Icon>;
+export const LogoutIcon = (props: Props) => <Icon {...props}><path d="M10 17l5-5-5-5M15 12H3M15 4h4a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2h-4"/></Icon>;

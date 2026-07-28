@@ -1,0 +1,12 @@
+.DS_Store
+SillyTavern/
+node_modules/
+data/
+bin/
+web/*.tsbuildinfo
+web/vite.config.js
+web/vite.config.d.ts
+*.log
+.env
+.env.*
+!.env.example

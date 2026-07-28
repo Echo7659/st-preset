@@ -1,0 +1,23 @@
+services:
+  st-preset:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    image: st-preset:latest
+    container_name: st-preset
+    init: true
+    ports:
+      - "8008:8080"
+    volumes:
+      - ./data:/app/data
+    environment:
+      ST_PRESET_LISTEN: 0.0.0.0:8080
+      ST_PRESET_DATA: /app/data
+      TZ: Asia/Shanghai
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD-SHELL", "wget -q -T 3 -O - http://127.0.0.1:8080/api/health >/dev/null || exit 1"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 10s
